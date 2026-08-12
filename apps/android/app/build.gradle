@@ -1,0 +1,39 @@
+plugins { id 'com.android.application' }
+
+def signingProperties = new Properties()
+def signingPropertiesPath = System.getenv('CLOUDBOARD_ANDROID_SIGNING_PROPERTIES')
+if (signingPropertiesPath) {
+    signingProperties.load(new FileInputStream(file(signingPropertiesPath)))
+}
+
+android {
+    namespace 'com.cloudboard.android'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.cloudboard.android'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    signingConfigs {
+        production {
+            if (signingPropertiesPath) {
+                storeFile file(signingProperties['storeFile'])
+                storePassword signingProperties['storePassword']
+                keyAlias signingProperties['keyAlias']
+                keyPassword signingProperties['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingPropertiesPath ? signingConfigs.production : signingConfigs.debug
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
