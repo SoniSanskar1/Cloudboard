@@ -1,0 +1,8 @@
+apps/android/
+apps/desktop/release/
+apps/desktop/dist/
+apps/desktop/dist-electron/
+**/.gradle/
+**/build/
+**/*.apk
+**/*.exe
