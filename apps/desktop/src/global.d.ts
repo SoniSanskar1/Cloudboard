@@ -1,0 +1,1 @@
+export {};declare global{interface Window{cloudboard:{getConfig():Promise<{apiUrl:string;paired:boolean;paused:boolean}>;pair(v:{apiUrl:string;code:string;name:string}):Promise<boolean>;logout():Promise<void>;sendNow():Promise<void>;onState(fn:(v:{connected:boolean;error?:string})=>void):void;onRemote(fn:(v:{contentType:string;createdAt:string})=>void):void}}}

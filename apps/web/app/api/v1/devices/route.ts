@@ -1,0 +1,2 @@
+import { eq } from "drizzle-orm"; import { devices, getDb } from "@cloudboard/db"; import { sessionUserId } from "@/lib/auth"; import { fail, ok } from "@/lib/http";
+export async function GET(){const userId=await sessionUserId();if(!userId)return fail(401,"UNAUTHORIZED","Sign in required");const rows=await getDb().select({id:devices.id,name:devices.name,platform:devices.platform,createdAt:devices.createdAt,lastSeenAt:devices.lastSeenAt,revokedAt:devices.revokedAt}).from(devices).where(eq(devices.userId,userId));return ok(rows)}

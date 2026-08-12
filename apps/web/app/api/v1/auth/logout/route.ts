@@ -1,0 +1,1 @@
+import { clearSession } from "@/lib/auth"; import { fail, ok, sameOrigin } from "@/lib/http"; export async function POST(request:Request){if(!sameOrigin(request))return fail(403,"INVALID_ORIGIN","Invalid request origin");await clearSession();return ok({loggedOut:true})}

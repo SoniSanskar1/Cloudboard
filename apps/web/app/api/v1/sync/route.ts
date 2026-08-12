@@ -1,0 +1,2 @@
+import { authenticateDevice } from "@/lib/auth"; import { history } from "@/lib/clipboard"; import { fail, ok } from "@/lib/http";
+export async function GET(request:Request){const device=await authenticateDevice(request);if(!device)return fail(401,"UNAUTHORIZED","Invalid device token");const after=new URL(request.url).searchParams.get("after");const items=(await history(device.userId,20)).filter(i=>i.sourceDeviceId!==device.id&&(!after||i.createdAt>new Date(after)));return ok({items,serverTime:new Date()})}
