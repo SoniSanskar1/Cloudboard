@@ -1,7 +1,7 @@
 import { z } from "zod";
 export const CONTENT_TYPES = ["TEXT", "URL", "IMAGE"] as const;
 export type ClipboardContentType = (typeof CONTENT_TYPES)[number];
-export const DEVICE_PLATFORMS = ["WINDOWS", "IOS_SHORTCUT", "ANDROID_PWA", "WEB"] as const;
+export const DEVICE_PLATFORMS = ["WINDOWS", "MACOS", "IOS_SHORTCUT", "ANDROID_PWA", "WEB"] as const;
 export type DevicePlatform = (typeof DEVICE_PLATFORMS)[number];
 export const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 export const MAX_TEXT_BYTES = 512 * 1024;

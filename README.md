@@ -20,7 +20,7 @@ Payloads are encrypted with AES-256-GCM before storage. This is application-laye
 3. Run `pnpm install`, `pnpm db:migrate`, and `pnpm dev`.
 4. In another terminal run `pnpm dev:desktop`.
 
-See [START_HERE](docs/START_HERE.md), [architecture](docs/ARCHITECTURE.md), [security](docs/SECURITY.md), [Windows](docs/WINDOWS_SETUP.md), [iPhone](docs/IPHONE_SETUP.md), and [Android](docs/ANDROID_SETUP.md).
+See [START_HERE](docs/START_HERE.md), [architecture](docs/ARCHITECTURE.md), [security](docs/SECURITY.md), [Windows](docs/WINDOWS_SETUP.md), [macOS](docs/MACOS_SETUP.md), [iPhone](docs/IPHONE_SETUP.md), and [Android](docs/ANDROID_SETUP.md).
 
 ## Known limitations
 
