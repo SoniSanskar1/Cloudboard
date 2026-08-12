@@ -1,0 +1,2 @@
+import { describe, expect, it } from "vitest"; import { decryptPayload, encryptPayload } from "./index";
+describe("AES-256-GCM", () => { const key = Buffer.alloc(32, 7); it("round trips", () => expect(decryptPayload(encryptPayload(Buffer.from("secret"), key), key).toString()).toBe("secret")); it("rejects a wrong key", () => expect(() => decryptPayload(encryptPayload(Buffer.from("secret"), key), Buffer.alloc(32, 8))).toThrow()); });
