@@ -5,6 +5,8 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
@@ -33,11 +35,19 @@ import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.text.DateFormat;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
     static final String ACTION_APPLY_ITEM = "com.cloudboard.android.APPLY_ITEM";
+    static final String ACTION_GET_LATEST = "com.cloudboard.android.GET_LATEST";
+    static final String ACTION_SEND_CLIPBOARD = "com.cloudboard.android.SEND_CLIPBOARD";
     static final String EXTRA_ITEM_ID = "itemId";
     private static final int NOTIFICATIONS = 1, SAVE_IMAGE = 2;
     private static final int INK = 0xff141d32, MUTED = 0xff536178, BRAND = 0xff294dce;
@@ -46,8 +56,10 @@ public class MainActivity extends Activity {
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Runnable focusedUpload = () -> sendClipboard(true);
-    private final ClipboardManager.OnPrimaryClipChangedListener clipboardListener = this::scheduleClipboardUpload;
+    private final Runnable focusedUpload = this::sendFocusedClipboard;
+    private final ClipboardManager.OnPrimaryClipChangedListener clipboardListener = () -> sendClipboard(true);
+    private final Set<Long> queuedClipboardTimes = new HashSet<>();
+    private final DateFormat historyTime = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM);
 
     private SecureStore store;
     private ClipboardManager clipboard;
@@ -57,15 +69,18 @@ public class MainActivity extends Activity {
     private TextView syncStatus;
     private Button syncControl;
     private int queued;
-    private long lastQueuedClipboardTime;
     private String pendingImageId;
+    private boolean pendingNotificationSend;
     private Runnable syncUpdate;
 
     @Override public void onCreate(Bundle savedState) {
         super.onCreate(savedState);
         store = new SecureStore(this);
         clipboard = getSystemService(ClipboardManager.class);
-        if (savedState != null) pendingImageId = savedState.getString("pendingImageId");
+        if (savedState != null) {
+            pendingImageId = savedState.getString("pendingImageId");
+            pendingNotificationSend = savedState.getBoolean("pendingNotificationSend");
+        }
         buildUi();
         if (!handleIntent(getIntent()) && store.paired()) refreshHistory();
     }
@@ -92,6 +107,20 @@ public class MainActivity extends Activity {
         if (hasWindowFocus()) handler.postDelayed(focusedUpload, 250);
     }
 
+    private void sendFocusedClipboard() {
+        if (!hasWindowFocus()) return;
+        if (!pendingNotificationSend) {
+            sendClipboard(true);
+            return;
+        }
+        if (queued > 0) {
+            scheduleClipboardUpload();
+            return;
+        }
+        pendingNotificationSend = false;
+        sendClipboard(false);
+    }
+
     @Override protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
         executor.shutdownNow();
@@ -101,6 +130,7 @@ public class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putString("pendingImageId", pendingImageId);
+        state.putBoolean("pendingNotificationSend", pendingNotificationSend);
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -227,17 +257,36 @@ public class MainActivity extends Activity {
                     stopService(new Intent(this, SyncService.class));
                     getSystemService(android.app.NotificationManager.class).cancelAll();
                     store.clear();
-                    lastQueuedClipboardTime = 0;
                     buildUi();
                 }).show();
         }), 16);
     }
 
     private void refreshHistory() {
-        run("Loading history…", "History updated", () -> {
-            JSONArray items = CloudBoardClient.history(store);
-            ui(() -> showHistory(items));
-        });
+        run("Loading history…", "History updated", this::loadHistory);
+    }
+
+    private void loadHistory() throws Exception {
+        JSONArray items = CloudBoardClient.history(store);
+        ui(() -> showHistory(items));
+    }
+
+    private void uploadAndRefresh(String waiting, String success, Task upload, boolean queue) {
+        run(waiting, "", () -> {
+            try {
+                upload.run();
+            } catch (Exception failure) {
+                SyncService.notifyUpload(this, false);
+                throw failure;
+            }
+            SyncService.notifyUpload(this, true);
+            try {
+                loadHistory();
+                ui(() -> showStatus(success, false));
+            } catch (Exception historyFailure) {
+                ui(() -> showStatus(success + ". Refresh history to see the item.", false));
+            }
+        }, queue);
     }
 
     private void showHistory(JSONArray items) {
@@ -263,7 +312,13 @@ public class MainActivity extends Activity {
             preview.setMaxLines(2);
             preview.setEllipsize(TextUtils.TruncateAt.END);
             add(historyList, preview, 9);
-            add(historyList, text(label + " · " + item.optString("sourceDevice"), 13, MUTED, false), 3);
+            String details = label + " · " + item.optString("sourceDevice");
+            try {
+                details += " · " + historyTime.format(Date.from(Instant.parse(item.optString("createdAt"))));
+            } catch (DateTimeParseException ignored) {
+                // Older responses may lack a timestamp.
+            }
+            add(historyList, text(details, 13, MUTED, false), 3);
             String source = item.optString("sourceDevice");
             Button restore = button(image ? "Copy image" : "Copy item", false, view -> receive(id));
             restore.setContentDescription((image ? "Copy image" : "Copy item") + " from " + source);
@@ -292,20 +347,25 @@ public class MainActivity extends Activity {
         if (ACTION_APPLY_ITEM.equals(action)) {
             String id = intent.getStringExtra(EXTRA_ITEM_ID);
             if (id != null && !id.isEmpty()) receive(id);
-        } else if ("com.cloudboard.android.GET_LATEST".equals(action)) {
+        } else if (ACTION_GET_LATEST.equals(action)) {
             receive(null);
+        } else if (ACTION_SEND_CLIPBOARD.equals(action) && clipboardSendComponent(this).equals(intent.getComponent())) {
+            pendingNotificationSend = true;
+            scheduleClipboardUpload();
         } else if (Intent.ACTION_SEND.equals(action)) {
             String type = intent.getType();
             if (type != null && type.startsWith("image/")) {
                 Uri stream = Build.VERSION.SDK_INT >= 33 ? intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri.class)
                     : intent.getParcelableExtra(Intent.EXTRA_STREAM);
                 if (stream != null && "content".equals(stream.getScheme())) {
-                    run("Sending image…", "Image sent to CloudBoard", () -> CloudBoardClient.sendImage(store, getContentResolver(), stream), true);
+                    uploadAndRefresh("Sending image…", "Image sent to CloudBoard",
+                        () -> CloudBoardClient.sendImage(store, getContentResolver(), stream), true);
                 }
             } else {
                 CharSequence shared = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
                 if (shared != null && shared.length() > 0) {
-                    run("Sending…", "Sent to CloudBoard", () -> CloudBoardClient.sendText(store, shared.toString()), true);
+                    uploadAndRefresh("Sending…", "Sent to CloudBoard",
+                        () -> CloudBoardClient.sendText(store, shared.toString()), true);
                 }
             }
         } else {
@@ -315,48 +375,49 @@ public class MainActivity extends Activity {
         return true;
     }
 
+    static ComponentName clipboardSendComponent(Context context) {
+        return new ComponentName(context, "com.cloudboard.android.SendClipboardAction");
+    }
+
     private void sendClipboard(boolean automatic) {
-        if (!store.paired() || (automatic && !hasWindowFocus())) {
+        if (!store.paired() || !hasWindowFocus() || (automatic && pendingNotificationSend)) {
             return;
         }
-        if (queued > 0) {
-            if (automatic) scheduleClipboardUpload();
-            return;
-        }
+        if (!automatic && queued > 0) return;
         ClipData clip = clipboard.getPrimaryClip();
         if (clip != null && clip.getItemCount() > 0) {
             PersistableBundle extras = clip.getDescription().getExtras();
             if (automatic && extras != null && extras.getBoolean(ClipboardActions.REMOTE_CLIP)) return;
             long timestamp = clip.getDescription().getTimestamp();
-            if (automatic && (timestamp <= 0 || timestamp == lastQueuedClipboardTime
+            if (automatic && (timestamp <= 0 || queuedClipboardTimes.contains(timestamp)
                 || timestamp == store.lastSentClipboardTime())) return;
             ClipData.Item item = clip.getItemAt(0);
             Uri uri = item.getUri();
             if (uri != null && "content".equals(uri.getScheme()) && clip.getDescription().hasMimeType("image/*")) {
-                sendCopiedItem(timestamp, "Image sent to CloudBoard",
+                sendCopiedItem(timestamp, automatic, "Image sent to CloudBoard",
                     () -> CloudBoardClient.sendImage(store, getContentResolver(), uri));
                 return;
             }
             CharSequence value = item.getText();
             if (value != null && value.length() > 0) {
                 String text = value.toString();
-                sendCopiedItem(timestamp, "Copied text synced", () -> CloudBoardClient.sendText(store, text));
+                sendCopiedItem(timestamp, automatic, "Copied text synced", () -> CloudBoardClient.sendText(store, text));
                 return;
             }
         }
         if (!automatic) showStatus("Copy some text or share an image to CloudBoard.", false);
     }
 
-    private void sendCopiedItem(long timestamp, String message, Task upload) {
-        lastQueuedClipboardTime = timestamp;
-        run("Sending…", message, () -> {
+    private void sendCopiedItem(long timestamp, boolean automatic, String message, Task upload) {
+        queuedClipboardTimes.add(timestamp);
+        uploadAndRefresh("Sending…", message, () -> {
             try {
                 upload.run();
                 store.setLastSentClipboardTime(timestamp);
             } finally {
-                ui(() -> lastQueuedClipboardTime = 0);
+                ui(() -> queuedClipboardTimes.remove(timestamp));
             }
-        });
+        }, automatic);
     }
 
     private void receive(String id) {

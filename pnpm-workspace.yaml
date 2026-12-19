@@ -5,6 +5,7 @@ allowBuilds:
   electron: true
   electron-winstaller: true
   esbuild: true
+  koffi: false
   unrs-resolver: true
 minimumReleaseAgeExclude:
   - electron@43.4.0

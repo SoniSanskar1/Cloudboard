@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, Clipboard, Copy, Download, FileText, Image, Laptop, Link2, LogOut, Plus, RefreshCw, Search, Send, Smartphone, Upload } from "lucide-react";
@@ -23,7 +23,7 @@ const platforms: Record<string, string> = {
   WINDOWS: "Windows", MACOS: "macOS", IOS_SHORTCUT: "iPhone Shortcuts",
   ANDROID_PWA: "Android browser", ANDROID_NATIVE: "Android",
 };
-const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "medium", timeZone: "UTC" });
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, options);
@@ -60,6 +60,31 @@ export function DashboardClient({ initialItems, devices }: { initialItems: Item[
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [pending, setPending] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
+  const historyRequest = useRef(0);
+
+  const refreshHistory = useCallback(async (signal?: AbortSignal) => {
+    const requestId = ++historyRequest.current;
+    const result = await request<Item[]>("/api/v1/clipboard", { signal });
+    if (requestId === historyRequest.current && !signal?.aborted) setItems(result);
+  }, []);
+
+  useEffect(() => {
+    let current: AbortController | undefined;
+    function poll() {
+      if (document.hidden || current) return;
+      current = new AbortController();
+      void refreshHistory(current.signal).catch(() => {
+        // A manual refresh still reports errors to the user.
+      }).finally(() => { current = undefined; });
+    }
+    const timer = window.setInterval(poll, 5000);
+    document.addEventListener("visibilitychange", poll);
+    return () => {
+      current?.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", poll);
+    };
+  }, [refreshHistory]);
 
   useEffect(() => {
     const tick = () => setNow(Date.now());
@@ -111,7 +136,7 @@ export function DashboardClient({ initialItems, devices }: { initialItems: Item[
       setDraft("");
       setFile(null);
       try {
-        setItems(await request<Item[]>("/api/v1/clipboard"));
+        await refreshHistory();
         setQuery("");
         setFilter("ALL");
         return "Sent to CloudBoard";
@@ -175,7 +200,7 @@ export function DashboardClient({ initialItems, devices }: { initialItems: Item[
             <div className="panel-heading">
               <div><h2>History</h2><p className="muted">Most recent 30 items</p></div>
               <button className="button ghost" disabled={Boolean(pending)} onClick={() => void run("refresh", async () => {
-                setItems(await request<Item[]>("/api/v1/clipboard"));
+                await refreshHistory();
                 router.refresh();
               })}><RefreshCw size={15} /> {pending === "refresh" ? "Refreshing…" : "Refresh"}</button>
             </div>

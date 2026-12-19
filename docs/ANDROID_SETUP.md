@@ -16,12 +16,15 @@ The device token is encrypted with Android Keystore and remains valid until the 
 ## Send from Android
 
 - Copied text or image: CloudBoard syncs the latest clipboard item when it gains focus, and syncs changes while it stays focused. Use **Paste and send** to resend the current item.
+- A new copy of the same text or image appears as a new event in **Recent history**. The list refreshes after a send completes.
 - Selected text: tap **Share > CloudBoard**.
 - Gallery, screenshot, or file image: tap **Share > CloudBoard**. Images are converted to JPEG and compressed below 3 MiB.
 
 ## Receive on Android
 
 The foreground sync service checks every five seconds. Android requires a persistent notification while incoming sync is active.
+
+Expand the **CloudBoard sync is active** notification to use **Send clipboard** or **Get latest**. Sending opens CloudBoard so Android allows it to read the clipboard. Get latest checks immediately. CloudBoard posts a confirmation after sending or receiving an item.
 
 - Text or link: CloudBoard tries to copy incoming content automatically. Tap its notification to retry that exact item. If Android blocks clipboard access, open CloudBoard from the notification.
 - Image: incoming sync copies it to the Android clipboard for pasting into apps that support image paste. Tap the notification to copy that same image again.
