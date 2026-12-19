@@ -1,1 +1,17 @@
-export class ClipboardLoopGuard { private lastLocalHash=""; private remoteId=""; private remoteHash=""; markRemote(id:string,hash:string){this.remoteId=id;this.remoteHash=hash;this.lastLocalHash=hash} shouldUpload(hash:string){if(!hash||hash===this.lastLocalHash)return false;if(hash===this.remoteHash){this.lastLocalHash=hash;this.remoteHash="";return false}this.lastLocalHash=hash;return true} get lastAppliedId(){return this.remoteId} }
+export class ClipboardLoopGuard {
+  private lastLocalHash = "";
+  private remoteId = "";
+
+  markRemote(id: string, hash: string) {
+    this.remoteId = id;
+    this.lastLocalHash = hash;
+  }
+
+  shouldUpload(hash: string) {
+    if (hash === this.lastLocalHash) return false;
+    this.lastLocalHash = hash;
+    return Boolean(hash);
+  }
+
+  get lastAppliedId() { return this.remoteId; }
+}
