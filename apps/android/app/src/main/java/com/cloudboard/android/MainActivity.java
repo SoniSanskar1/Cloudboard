@@ -47,10 +47,7 @@ public class MainActivity extends Activity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable focusedUpload = () -> sendClipboard(true);
-    private final ClipboardManager.OnPrimaryClipChangedListener clipboardListener = () -> {
-        handler.removeCallbacks(focusedUpload);
-        if (hasWindowFocus()) handler.postDelayed(focusedUpload, 250);
-    };
+    private final ClipboardManager.OnPrimaryClipChangedListener clipboardListener = this::scheduleClipboardUpload;
 
     private SecureStore store;
     private ClipboardManager clipboard;
@@ -60,6 +57,7 @@ public class MainActivity extends Activity {
     private TextView syncStatus;
     private Button syncControl;
     private int queued;
+    private long lastQueuedClipboardTime;
     private String pendingImageId;
     private Runnable syncUpdate;
 
@@ -82,6 +80,16 @@ public class MainActivity extends Activity {
         clipboard.removePrimaryClipChangedListener(clipboardListener);
         handler.removeCallbacks(focusedUpload);
         super.onPause();
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        scheduleClipboardUpload();
+    }
+
+    private void scheduleClipboardUpload() {
+        handler.removeCallbacks(focusedUpload);
+        if (hasWindowFocus()) handler.postDelayed(focusedUpload, 250);
     }
 
     @Override protected void onDestroy() {
@@ -184,7 +192,7 @@ public class MainActivity extends Activity {
         add(transfer, text("Quick actions", 18, INK, true), 0);
         add(transfer, button("Paste and send", true, view -> sendClipboard(false)), 11);
         add(transfer, button("Get latest", false, view -> receive(null)), 8);
-        add(transfer, text("Send from another app using Share → CloudBoard.", 14, MUTED, false), 10);
+        add(transfer, text("Open CloudBoard to sync your latest copy, or use Share → CloudBoard from another app.", 14, MUTED, false), 10);
 
         LinearLayout history = card();
         add(history, text("Recent history", 18, INK, true), 0);
@@ -219,6 +227,7 @@ public class MainActivity extends Activity {
                     stopService(new Intent(this, SyncService.class));
                     getSystemService(android.app.NotificationManager.class).cancelAll();
                     store.clear();
+                    lastQueuedClipboardTime = 0;
                     buildUi();
                 }).show();
         }), 16);
@@ -255,9 +264,21 @@ public class MainActivity extends Activity {
             preview.setEllipsize(TextUtils.TruncateAt.END);
             add(historyList, preview, 9);
             add(historyList, text(label + " · " + item.optString("sourceDevice"), 13, MUTED, false), 3);
-            Button restore = button(image ? "Save image" : "Copy item", false, view -> receive(id));
-            restore.setContentDescription((image ? "Save image" : "Copy item") + " from " + item.optString("sourceDevice"));
-            add(historyList, restore, 7);
+            String source = item.optString("sourceDevice");
+            Button restore = button(image ? "Copy image" : "Copy item", false, view -> receive(id));
+            restore.setContentDescription((image ? "Copy image" : "Copy item") + " from " + source);
+            if (image) {
+                LinearLayout actions = new LinearLayout(this);
+                actions.addView(restore, new LinearLayout.LayoutParams(0, -2, 1));
+                Button save = button("Save image", false, view -> saveImage(id));
+                save.setContentDescription("Save image from " + source);
+                LinearLayout.LayoutParams saveLayout = new LinearLayout.LayoutParams(0, -2, 1);
+                saveLayout.setMarginStart(dp(8));
+                actions.addView(save, saveLayout);
+                add(historyList, actions, 7);
+            } else {
+                add(historyList, restore, 7);
+            }
         }
     }
 
@@ -283,7 +304,9 @@ public class MainActivity extends Activity {
                 }
             } else {
                 CharSequence shared = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
-                if (shared != null && shared.length() > 0) sendText(shared.toString(), false, true);
+                if (shared != null && shared.length() > 0) {
+                    run("Sending…", "Sent to CloudBoard", () -> CloudBoardClient.sendText(store, shared.toString()), true);
+                }
             }
         } else {
             return false;
@@ -296,51 +319,77 @@ public class MainActivity extends Activity {
         if (!store.paired() || (automatic && !hasWindowFocus())) {
             return;
         }
+        if (queued > 0) {
+            if (automatic) scheduleClipboardUpload();
+            return;
+        }
         ClipData clip = clipboard.getPrimaryClip();
         if (clip != null && clip.getItemCount() > 0) {
             PersistableBundle extras = clip.getDescription().getExtras();
             if (automatic && extras != null && extras.getBoolean(ClipboardActions.REMOTE_CLIP)) return;
-            CharSequence value = clip.getItemAt(0).getText();
+            long timestamp = clip.getDescription().getTimestamp();
+            if (automatic && (timestamp <= 0 || timestamp == lastQueuedClipboardTime
+                || timestamp == store.lastSentClipboardTime())) return;
+            ClipData.Item item = clip.getItemAt(0);
+            Uri uri = item.getUri();
+            if (uri != null && "content".equals(uri.getScheme()) && clip.getDescription().hasMimeType("image/*")) {
+                sendCopiedItem(timestamp, "Image sent to CloudBoard",
+                    () -> CloudBoardClient.sendImage(store, getContentResolver(), uri));
+                return;
+            }
+            CharSequence value = item.getText();
             if (value != null && value.length() > 0) {
-                sendText(value.toString(), automatic, automatic);
+                String text = value.toString();
+                sendCopiedItem(timestamp, "Copied text synced", () -> CloudBoardClient.sendText(store, text));
                 return;
             }
         }
         if (!automatic) showStatus("Copy some text or share an image to CloudBoard.", false);
     }
 
-    private void sendText(String value, boolean automatic, boolean queue) {
-        run("Sending…", automatic ? "Copied text synced" : "Sent to CloudBoard",
-            () -> CloudBoardClient.sendText(store, value), queue);
+    private void sendCopiedItem(long timestamp, String message, Task upload) {
+        lastQueuedClipboardTime = timestamp;
+        run("Sending…", message, () -> {
+            try {
+                upload.run();
+                store.setLastSentClipboardTime(timestamp);
+            } finally {
+                ui(() -> lastQueuedClipboardTime = 0);
+            }
+        });
     }
 
     private void receive(String id) {
         run(id == null ? "Getting latest…" : "Opening item…", "", () -> {
             JSONObject item = id == null ? CloudBoardClient.latest(store) : CloudBoardClient.item(store, id);
             String itemId = item.getString("id");
-            if ("IMAGE".equals(item.getString("contentType"))) {
-                if (Build.VERSION.SDK_INT >= 29) {
-                    ClipboardActions.saveToPictures(getContentResolver(), item, CloudBoardClient.image(store, itemId));
-                    if (id == null) store.setLastItemId(itemId);
-                    ui(() -> showStatus("Image saved to Pictures/CloudBoard", false));
-                } else {
-                    Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                        .setType(item.getString("mimeType")).putExtra(Intent.EXTRA_TITLE, ClipboardActions.filename(item));
-                    ui(() -> {
-                        pendingImageId = itemId;
-                        startActivityForResult(save, SAVE_IMAGE);
-                        showStatus("Choose where to save the image.", false);
-                    });
-                }
+            boolean image = "IMAGE".equals(item.getString("contentType"));
+            if (image) {
+                ClipboardActions.copyImage(this, item, CloudBoardClient.image(store, itemId));
             } else {
-                String value = item.getString("content");
+                ClipboardActions.copy(this, item.getString("content"));
+            }
+            if (id == null) store.setLastItemId(itemId);
+            ui(() -> showStatus(image ? "Image copied to your clipboard" : "Copied to your clipboard", false));
+        }, true);
+    }
+
+    private void saveImage(String id) {
+        run("Preparing image…", "", () -> {
+            JSONObject item = CloudBoardClient.item(store, id);
+            if (Build.VERSION.SDK_INT >= 29) {
+                ClipboardActions.saveToPictures(getContentResolver(), item, CloudBoardClient.image(store, id));
+                ui(() -> showStatus("Image saved to Pictures/CloudBoard", false));
+            } else {
+                Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(item.getString("mimeType")).putExtra(Intent.EXTRA_TITLE, ClipboardActions.filename(item));
                 ui(() -> {
-                    ClipboardActions.copy(this, value);
-                    if (id == null) store.setLastItemId(itemId);
-                    showStatus("Copied to your clipboard", false);
+                    pendingImageId = id;
+                    startActivityForResult(save, SAVE_IMAGE);
+                    showStatus("Choose where to save the image.", false);
                 });
             }
-        }, true);
+        });
     }
 
     @Override protected void onActivityResult(int request, int result, Intent intent) {

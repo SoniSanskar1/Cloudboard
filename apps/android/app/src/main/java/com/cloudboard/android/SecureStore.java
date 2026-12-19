@@ -19,8 +19,10 @@ final class SecureStore {
     String apiUrl() { return prefs.getString("apiUrl", "https://cloudboard-desktop-rxqf.vercel.app"); }
     String deviceId() { return prefs.getString("deviceId", ""); }
     String lastItemId() { return prefs.getString("lastItemId", ""); }
+    long lastSentClipboardTime() { return prefs.getLong("lastSentClipboardTime", 0); }
     boolean paired() { return !token().isEmpty(); }
     void setLastItemId(String value) { prefs.edit().putString("lastItemId", value).apply(); }
+    void setLastSentClipboardTime(long value) { prefs.edit().putLong("lastSentClipboardTime", value).apply(); }
     void savePairing(String apiUrl, String deviceId, String token) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding"); cipher.init(Cipher.ENCRYPT_MODE, key());
         byte[] encrypted = cipher.doFinal(token.getBytes(StandardCharsets.UTF_8));

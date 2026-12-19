@@ -14,8 +14,8 @@ android {
         applicationId 'com.cloudboard.android'
         minSdk 26
         targetSdk 35
-        versionCode 4
-        versionName '0.1.4'
+        versionCode 5
+        versionName '0.1.5'
     }
 
     signingConfigs {
@@ -36,4 +36,8 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.15.0'
 }

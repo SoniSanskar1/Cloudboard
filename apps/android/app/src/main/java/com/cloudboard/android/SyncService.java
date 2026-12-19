@@ -8,7 +8,6 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
-import android.os.Build;
 import android.os.IBinder;
 
 import org.json.JSONObject;
@@ -77,15 +76,14 @@ public class SyncService extends Service {
             JSONObject item = CloudBoardClient.latest(store);
             String id = item.getString("id");
             if (!running || !device.equals(store.deviceId()) || id.equals(store.lastItemId())) return;
-            if ("IMAGE".equals(item.getString("contentType"))) {
-                notifyAction(id, "New image from CloudBoard", "Tap to save this image", true);
-            } else {
-                try {
-                    ClipboardActions.copy(this, item.getString("content"));
-                    notifyAction(id, "Copied to clipboard", "Tap to copy this item again", false);
-                } catch (Exception unavailable) {
-                    notifyInActivity(id, "New CloudBoard item", "Open CloudBoard to copy this item");
-                }
+            boolean image = "IMAGE".equals(item.getString("contentType"));
+            try {
+                if (!copyItem(item, device)) return;
+                notifyAction(id, image ? "Image copied to clipboard" : "Copied to clipboard",
+                    image ? "Paste in an app that supports images" : "Tap to copy this item again");
+            } catch (SecurityException unavailable) {
+                notifyInActivity(id, image ? "New CloudBoard image" : "New CloudBoard item",
+                    "Open CloudBoard to copy this item");
             }
             store.setLastItemId(id);
         } catch (Exception ignored) {
@@ -97,16 +95,10 @@ public class SyncService extends Service {
         String device = store.deviceId();
         try {
             JSONObject item = CloudBoardClient.item(store, id);
-            if (!running || !device.equals(store.deviceId())) return;
-            if ("IMAGE".equals(item.getString("contentType"))) {
-                byte[] image = CloudBoardClient.image(store, id);
-                if (!running || !device.equals(store.deviceId())) return;
-                ClipboardActions.saveToPictures(getContentResolver(), item, image);
-                publish(id, "CloudBoard image saved", "Saved to Pictures/CloudBoard", null);
-            } else {
-                ClipboardActions.copy(this, item.getString("content"));
-                publish(id, "Copied to clipboard", "Paste it in any app", null);
-            }
+            if (!copyItem(item, device)) return;
+            boolean image = "IMAGE".equals(item.getString("contentType"));
+            publish(id, image ? "Image copied to clipboard" : "Copied to clipboard",
+                image ? "Paste in an app that supports images" : "Paste it in another app", null);
         } catch (Exception failure) {
             if (running && device.equals(store.deviceId())) {
                 notifyInActivity(id, "Could not apply CloudBoard item", "Open CloudBoard to try again");
@@ -114,11 +106,19 @@ public class SyncService extends Service {
         }
     }
 
-    private void notifyAction(String id, String title, String message, boolean image) {
-        if (image && Build.VERSION.SDK_INT < 29) {
-            notifyInActivity(id, title, message);
-            return;
+    private boolean copyItem(JSONObject item, String device) throws Exception {
+        if (!running || !device.equals(store.deviceId())) return false;
+        if ("IMAGE".equals(item.getString("contentType"))) {
+            byte[] bytes = CloudBoardClient.image(store, item.getString("id"));
+            if (!running || !device.equals(store.deviceId())) return false;
+            ClipboardActions.copyImage(this, item, bytes);
+        } else {
+            ClipboardActions.copy(this, item.getString("content"));
         }
+        return true;
+    }
+
+    private void notifyAction(String id, String title, String message) {
         Intent intent = new Intent(this, SyncService.class).setAction(ACTION_APPLY)
             .setData(Uri.parse("cloudboard://clipboard/" + id)).putExtra(MainActivity.EXTRA_ITEM_ID, id);
         publish(id, title, message, PendingIntent.getForegroundService(this, 0, intent, PendingIntent.FLAG_IMMUTABLE));

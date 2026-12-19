@@ -15,7 +15,7 @@ The device token is encrypted with Android Keystore and remains valid until the 
 
 ## Send from Android
 
-- Copied text: open CloudBoard and tap **Paste and send**. New text copied while CloudBoard has focus also syncs automatically.
+- Copied text or image: CloudBoard syncs the latest clipboard item when it gains focus, and syncs changes while it stays focused. Use **Paste and send** to resend the current item.
 - Selected text: tap **Share > CloudBoard**.
 - Gallery, screenshot, or file image: tap **Share > CloudBoard**. Images are converted to JPEG and compressed below 3 MiB.
 
@@ -24,10 +24,10 @@ The device token is encrypted with Android Keystore and remains valid until the 
 The foreground sync service checks every five seconds. Android requires a persistent notification while incoming sync is active.
 
 - Text or link: CloudBoard tries to copy incoming content automatically. Tap its notification to retry that exact item. If Android blocks clipboard access, open CloudBoard from the notification.
-- Image: tap the notification to save the exact image under **Pictures/CloudBoard** on Android 10 and later. Android 8 and 9 open the system save picker.
-- Open CloudBoard and tap **Get latest**, or tap **Refresh history** to choose a particular item.
+- Image: incoming sync copies it to the Android clipboard for pasting into apps that support image paste. Tap the notification to copy that same image again.
+- **Get latest** copies the latest item. In **Recent history**, choose **Copy image** or **Save image**. Saving writes to **Pictures/CloudBoard** on Android 10 and later and opens the system save picker on Android 8 and 9.
 
-Android 10 and later restrict reading the clipboard when CloudBoard lacks focus. Use **Share → CloudBoard** to send from other apps. Android 15 can stop long-running incoming sync after its foreground-service time limit. Open CloudBoard and use **Start incoming sync** to resume.
+Android 10 and later restrict clipboard reading to the focused app or default keyboard. After copying in another app, return to CloudBoard to sync it, or use **Share → CloudBoard** to send it directly. Android 15 can stop long-running incoming sync after its foreground-service time limit. Open CloudBoard and use **Start incoming sync** to resume.
 
 ## Build
 
